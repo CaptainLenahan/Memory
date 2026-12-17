@@ -19,9 +19,12 @@ import { addDays, closePopover, debounce, dueClass, fmtDate, h, icon, modal, pop
 // ?popup=<id>: one of those pop-up windows: just the task editor (or the new-task form), no brain.
 const params = new URLSearchParams(location.search);
 const WALLPAPER = params.has('wallpaper');
+// ?wallpaper=dashboard: the dashboard alone, full screen (e.g. Lively on a second monitor). No 3D brain is drawn.
+const BOARD = WALLPAPER && params.get('wallpaper') === 'dashboard';
 const SCREEN = params.get('screen'); // set when Memory itself hosts the desktop wallpaper (one window per screen)
 const POPUP = params.get('popup');
 if (WALLPAPER) document.body.classList.add('wallpaper');
+if (BOARD) document.body.classList.add('wallpaper-board');
 if (WALLPAPER && SCREEN != null) document.title = `Memory Wallpaper ${SCREEN}`; // how the host finds this window
 if (POPUP) document.body.classList.add('popup-window');
 const openWindow = body => api('/api/open', { method: 'POST', body }).catch(toastError);
@@ -43,7 +46,7 @@ try { applyTheme(JSON.parse(localStorage.getItem('memoryTheme'))?.id); } catch {
 
 // ---------- brain ----------
 // Pop-up windows have no brain; a do-nothing stand-in keeps the shared wiring below simple.
-const brain = POPUP ? new Proxy({}, { get: () => () => null }) : new Brain(document.getElementById('brain-canvas'), document.getElementById('brain-labels'), {
+const brain = POPUP || BOARD ? new Proxy({}, { get: () => () => null }) : new Brain(document.getElementById('brain-canvas'), document.getElementById('brain-labels'), {
   onSelect: (id, ev) => (WALLPAPER ? quickCard(id, ev) : panel.open(id, { x: ev.clientX, y: ev.clientY })),
   onEmptySlot: (index, ev) => slotPicker(index, ev),
   onSynapseDragStart: (task, ev) => startSynapseDrag(task, ev),
@@ -190,7 +193,7 @@ function renderWallpaperBasket() {
       : h('div', { class: 'none' }, 'Basket is empty. New and Planner tasks land here.'));
 }
 
-if (WALLPAPER) {
+if (WALLPAPER && !BOARD) {
   const view = document.getElementById('view-brain');
   view.append(h('div', { class: 'wp-sys', id: 'wp-sys', 'aria-hidden': 'true' }), h('div', { class: 'wp-links', id: 'wp-links' }),
     h('div', { class: 'wp-links wp-basket', id: 'wp-basket' }));
@@ -409,6 +412,7 @@ store.on(() => {
   const theme = store.state.settings?.theme;
   if (theme && theme !== serverTheme) { serverTheme = theme; if (theme !== currentTheme().id) applyTheme(theme); }
   if (POPUP) { panel.refreshIfOpen(); return; }
+  if (BOARD) { renderBoardSoon(); return; }
   if (WALLPAPER) { renderBrain(); renderWallpaperHud(); renderQuickLinks(); renderWallpaperBasket(); lockForWindows(store.state.windows_open); return; }
   renderRail();
   renderListPane();
@@ -427,7 +431,20 @@ initLists({
   onCompleted: t => toast(`Completed “${t.title}”`, { action: 'Undo', onAction: () => mutate(Tasks.update(t.id, { status: 'backlog' })) }),
 });
 initDragDrop(brain);
-initDashboard({ openTask: id => panel.open(id) });
+initDashboard({ openTask: id => (WALLPAPER ? openTaskWindow(id) : panel.open(id)) });
+
+// Dashboard wallpaper: show only the dashboard and redraw it when tasks change (at most every 1.5 s, since each
+// redraw fetches the dashboard figures) and every 10 minutes so "today" and the week roll over.
+let boardTimer = null;
+function renderBoardSoon() {
+  if (boardTimer) return;
+  boardTimer = setTimeout(() => { boardTimer = null; renderDashboard(); }, 1500);
+}
+if (BOARD) {
+  store.view = 'dashboard';
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-dashboard'));
+  setInterval(renderDashboard, 10 * 60_000);
+}
 panel.initTaskPanel({
   onOpen: id => {
     claude.close(); renderListPane(); brain.setPaused('popup', true);

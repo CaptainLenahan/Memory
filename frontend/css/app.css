@@ -568,6 +568,9 @@ body.wallpaper .layout { display: block; height: 100%; }
 body.wallpaper .center { height: 100%; }
 body.wallpaper .hud-top { top: auto; left: auto; right: 32px; bottom: 72px; }
 body.wallpaper .ram { min-width: 250px; }
+/* dashboard wallpaper (?wallpaper=dashboard): the dashboard fills the screen, no brain or HUD */
+body.wallpaper-board #view-brain, body.wallpaper-board .hud-top, body.wallpaper-board .drop-dock { display: none; }
+body.wallpaper-board #view-dashboard { padding: 32px 40px 48px; }
 .wp-line { margin-top: 8px; font-size: 12px; color: var(--muted); }
 .wp-line .bad { color: var(--danger); }
 
